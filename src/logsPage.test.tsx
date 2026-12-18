@@ -17,7 +17,7 @@ import { initialState } from "@/infrastructure/mock/prototypeState";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createHttpLogAnalysisRepository } from "@/infrastructure/http/logClient";
-import { createTestAppPorts, createTestLogAnalysisRepository, renderApp } from "@/test/harness";
+import { createTestAppPorts, createTestAuthClient, createTestLogAnalysisRepository, renderApp, TEST_USER_AUTH } from "@/test/harness";
 import { reducer } from "@/application/state/appState";
 import { selectControlOption } from "@/test/selectControlOption";
 import { XIAOZE_OPEN_HANDOFF_EVENT } from "@/features/agent/xiaozeOpenHandoff";
@@ -411,7 +411,10 @@ describe("LogsPage · Header", () => {
     const repository = createHttpLogAnalysisRepository({ baseUrl: "http://localhost",
       apiClient: createApiClient({ baseUrl: "http://localhost", fetchImpl: fetchMock }) });
     renderApp({ path: entry === "deep link" ? "/logs?logId=kernel-report" : "/logs", runtimeMode: "api",
-      initialAppState: { ...userState, logs: [] }, ports: { logAnalysisRepository: repository } });
+      initialAppState: { ...userState, logs: [] }, ports: {
+        authClient: createTestAuthClient({ ...TEST_USER_AUTH, permissions: ["logs:view"] }),
+        logAnalysisRepository: repository
+      } });
     const button = await screen.findByRole("button", { name: /kernel\.log/ });
     if (entry === "selection") await userEvent.click(button);
     expect(await screen.findByText("结论验证未通过，请人工复核。")).toBeVisible();

@@ -97,7 +97,7 @@ test("imports an owned definition and explicitly registers its child without cha
     expect(template).toContain("parent 指定 Catalog 的固定所属驱动");
     expect(template).toContain("> parent: example,charger");
     expect(template).toContain("/parameter-admin/specs");
-    await dialog.getByLabel("Markdown 文档", { exact: true }).fill([
+    await dialog.getByRole("textbox", { name: "Markdown 文档", exact: true }).fill([
       "# Driver `acme,power`", `## \`${"a".repeat(65)}\` 超长属性键`,
       "| 字段 | 值 |", "| --- | --- |", "| 类型 | integer |",
     ].join("\n"));
@@ -139,7 +139,7 @@ test("imports an owned definition and explicitly registers its child without cha
     await dialog.getByText("Markdown 文档（3 个文件）", { exact: true }).click();
     await dialog.getByRole("button", { name: "移除 errors.md", exact: true }).click();
     await dialog.getByRole("button", { name: "second.md", exact: true }).click();
-    await dialog.getByLabel("Markdown 文档", { exact: true }).fill([
+    await dialog.getByRole("textbox", { name: "Markdown 文档", exact: true }).fill([
       importedDocument.replace("clear_water_intrused_flag_after_read", "second_property"),
       "# Driver `acme,fan`", "nature: physical-device · cardinality: multiple",
       "## `rpm_limit` 转速上限", "| 字段 | 值 |", "| --- | --- |", "| 操作 | 新建 |", "| 类型 | integer |"
@@ -285,7 +285,7 @@ test("imports an owned definition and explicitly registers its child without cha
 
     await dialog.getByText("Markdown 文档（3 个文件）", { exact: true }).click();
     await dialog.getByRole("button", { name: "acme,power.md", exact: true }).click();
-    await dialog.getByLabel("Markdown 文档", { exact: true }).fill(markdown.replace(/^## `second_property` .+$/mu, "## `second_property` 更新后的显示名"));
+    await dialog.getByRole("textbox", { name: "Markdown 文档", exact: true }).fill(markdown.replace(/^## `second_property` .+$/mu, "## `second_property` 更新后的显示名"));
     await dialog.getByRole("button", { name: "解析并预览", exact: true }).click();
     await expect(results.getByRole("row").filter({ hasText: "second_property" })).toContainText("修订");
     await expect(dialog.getByText("修订 1", { exact: true })).toBeVisible();

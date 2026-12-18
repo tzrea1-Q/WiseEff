@@ -234,7 +234,8 @@ test("canonical JSON Agent search, edited approval, refresh, product review and 
   await page.goto(`${frontendUrl}/favicon.svg`);
   await page.evaluate((token) => localStorage.setItem("wiseeff.localAuthToken", token), editorToken);
   const threadsLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/agent/xiaoze/threads" && response.status() === 200);
-  await page.goto(`${frontendUrl}/parameters?project=${fixture.projectId}&format=json`);
+  const parametersUrl = `${frontendUrl}/parameters?project=${fixture.projectId}&format=json`;
+  await page.goto(parametersUrl);
   await threadsLoaded;
   expect(fixture.sourceFormat).toBe("json");
   await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
@@ -306,7 +307,7 @@ test("canonical JSON Agent search, edited approval, refresh, product review and 
   await reviewLink.click();
   await expect(page).toHaveURL(new RegExp(`/parameter-changes\\?scope=review&request=${pending.id}&project=${fixture.projectId}$`));
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${fixture.projectId}$`));
+  await expect(page).toHaveURL(parametersUrl);
   const drafts = await draftRows();
   expect(drafts).toHaveLength(1);
   expect(drafts[0]).toMatchObject({ binding_id: fixture.bindingId, definition_id: fixture.definitionId,

@@ -12,6 +12,7 @@ const pending: DomainStates = { parameters: "loading", logs: "loading", debuggin
 type RuntimeDomains = {
   enabled: boolean;
   nodeDebugging: boolean;
+  canViewLogs: boolean;
   canUseDebugging: boolean;
   parameterActions: ParameterRuntimeActions;
   logActions: LogRuntimeActions;
@@ -20,10 +21,10 @@ type RuntimeDomains = {
 };
 
 export function useRuntimeDomains({
-  enabled, nodeDebugging, canUseDebugging, parameterActions, logActions, debuggingActions, dispatch
+  enabled, nodeDebugging, canViewLogs, canUseDebugging, parameterActions, logActions, debuggingActions, dispatch
 }: RuntimeDomains) {
-  const owner = useMemo(() => ({ parameterActions, logActions, debuggingActions, canUseDebugging }),
-    [parameterActions, logActions, debuggingActions, canUseDebugging]);
+  const owner = useMemo(() => ({ parameterActions, logActions, debuggingActions, canViewLogs, canUseDebugging }),
+    [parameterActions, logActions, debuggingActions, canViewLogs, canUseDebugging]);
   const isCurrent = useCurrentOwner(owner);
   const [snapshot, setSnapshot] = useState({ owner, states: pending });
   const states = owner === snapshot.owner ? snapshot.states : pending;
@@ -36,7 +37,7 @@ export function useRuntimeDomains({
         const result = await owner.parameterActions.refresh({ notifyOnFailure: false });
         failed = Boolean(result && "notification" in result);
       } else if (domain === "logs") {
-        await owner.logActions.refresh(undefined, { notifyOnFailure: false });
+        if (owner.canViewLogs) await owner.logActions.refresh(undefined, { notifyOnFailure: false });
       } else if (owner.canUseDebugging) {
         const protocol = nodeDebugging ? readInitialNodeDebuggingProtocol() : "hdc";
         await owner.debuggingActions.refresh({ protocol }, { notifyOnFailure: false });
