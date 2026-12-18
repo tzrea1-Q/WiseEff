@@ -151,10 +151,11 @@ test.describe("Xiaoze modeless popup layout", () => {
     await expect(page).toHaveURL(/\/parameter-home$/u);
     await expect(layer).toBeVisible();
     await page.getByRole("button", { name: /打开 新建项目/ }).click();
-    const businessDialog = page.getByRole("dialog", { name: /项目初始化|新项目参数初始化/ });
+    // The loading dialog also has a Cancel button and is replaced when the wizard mounts.
+    const businessDialog = page.getByRole("dialog", { name: "新项目参数初始化", exact: true });
     await expect(businessDialog).toBeVisible();
     const layerZ = await layer.evaluate((element) => Number.parseInt(getComputedStyle(element).zIndex, 10));
-    const businessModalZ = await page.locator(".modal-backdrop").last().evaluate((element) =>
+    const businessModalZ = await page.locator(".modal-backdrop").filter({ has: businessDialog }).evaluate((element) =>
       Number.parseInt(getComputedStyle(element).zIndex, 10)
     );
     expect(businessModalZ).toBeGreaterThan(layerZ);
