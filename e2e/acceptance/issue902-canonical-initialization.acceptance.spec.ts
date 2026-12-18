@@ -126,7 +126,7 @@ test.describe("issue902 canonical-only JSON project initialization", () => {
     await expect(selection).toBeVisible();
     const sourceRow = selection.getByRole("row").filter({
       has: page.getByRole("cell", {
-        name: `${sourceProjectName} (主来源) · settings.json · /a~1b/`, exact: true
+        name: `未绑定平台 / ${sourceProjectName} (主来源) · settings.json · /a~1b/`, exact: true
       })
     });
     await expect(sourceRow).toHaveCount(1);

@@ -59,14 +59,14 @@ test("Organization admin keeps the Review Queue after the identity redirect", as
   const dialog = page.getByRole("dialog", { name: "待审核事项" });
   await expect(dialog.getByRole("region", { name: "待审核事项" })).toBeVisible();
   await loaded;
-  await expect(dialog.getByRole("status")).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText("当前没有待审核事项。");
   await expect(page.getByText(/审核队列加载失败/)).toHaveCount(0);
   await expect(page.getByText(/Platform 权限不能代替组织审核权限/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "关闭" }).click();
   await page.getByRole("button", { name: /待审核事项/ }).focus();
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("status")).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText("当前没有待审核事项。");
   expect(pageErrors).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("organization-review-queue.png"), fullPage: true });
 });

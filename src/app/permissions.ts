@@ -86,6 +86,7 @@ export function canAccessPage(roleId: string, pageKey: PageKey, scope?: { path: 
   projectMemberships?: readonly { projectId: string; roles: readonly string[] }[] | null }): boolean {
   if (scope?.runtimeMode === "api") {
     // The primary role may come solely from a project's review or merge assignment.
+    if (pageKey === "logs" && !scope.permissions?.includes("logs:view")) return false;
     if (pageKey === "dts-reload") return Boolean(scope.permissions?.includes("debugging:dts-reload"));
     if (pageKey === "node-debugging") return Boolean(scope.permissions?.includes("debugging:use"));
   }

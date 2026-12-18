@@ -275,7 +275,9 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         });
         attempts.current.delete(key);
         if (latestScope.current === key) {
-          onDirtyChange(session.getFile(scope)?.dirty ?? false);
+          const stillDirty = session.getFile(scope)?.dirty ?? false;
+          setBufferDirty(stillDirty);
+          onDirtyChange(stillDirty);
           refresh.current();
         }
       } else if (request.status === "rejected" || request.status === "withdrawn") {
@@ -377,7 +379,9 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
       <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => void checkRequest()}>检查审核结果</Button></p> : null}
     {error && !saveOpen ? <p className="workbench-source-editing__notice" role="alert">{error}</p> : null}
     <Suspense fallback={<p role="status">正在加载 DTS 编辑器…</p>}>
-      <DtsEditor ref={editor} sessions={editorSessions} sessionKey={key} text={file?.sourceText ?? source} baseText={source}
+      {/* Acknowledgement can reset the editor before the refreshed source arrives. */}
+      <DtsEditor ref={editor} sessions={editorSessions} sessionKey={key} text={file?.sourceText ?? source}
+        baseText={stale ? source : file?.baseSourceText ?? source}
         initialSelection={file ? { anchor: file.position.anchor, head: file.position.head } : undefined} initialVisibleLine={file?.position.firstVisibleLine}
         resetKey={`${file?.base.fileVersionId ?? baseVersionId}:${Boolean(file && !file.loading)}:${resetKeys[key] ?? 0}`} readOnly={!canEdit || !canEditSource || !isEditing || !ready || discardPending || pendingReview}
         onFindStatusChange={onFindStatusChange}

@@ -279,7 +279,7 @@ test.describe("canonical dashboard lifecycle on a real API", () => {
     await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
     await page.goBack();
     await page.getByRole("radio", { name: "热榜", exact: true }).click();
-    await page.getByRole("button", { name: "展开热区 #1 DHLOCAL", exact: true }).click();
+    await page.getByRole("button", { name: "展开热区 #1 未绑定平台 / DHLOCAL", exact: true }).click();
     await expect(page.getByRole("region", { name: "DHLOCAL 热榜详情", exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("canonical-dashboard-hotspots.png"), animations: "disabled" });
     await page.getByRole("radio", { name: "概览", exact: true }).click();

@@ -94,7 +94,7 @@ describe.each([
     await session.close();
   });
 
-  it("reconciles an approved review with the applied source digest", async () => {
+  it.each([false, true])("reconciles an approved review with the applied source digest (later edits: %s)", async (laterEdits) => {
     const { props, session, rerender } = setup();
     await waitFor(() => expect(screen.getByRole("radio", { name: "编辑" })).toBeEnabled());
     expect(session.getFile(props.scope)?.base.sourceDigest).toBe(createHash("sha256").update(props.source).digest("hex"));
@@ -106,13 +106,18 @@ describe.each([
     fireEvent.click(screen.getByRole("button", { name: "提交审核" }));
     await waitFor(() => expect(session.getFile(props.scope)?.submission?.requestId).toBe("request"));
     expect(screen.getByRole("link", { name: "查看提交记录" })).toHaveAttribute("href", "/parameter-changes?scope=mine&project=p&request=request&organizationId=o");
+    if (laterEdits) fireEvent.change(screen.getByRole("textbox", { name: "test DTS" }), { target: { value: "/ { later; };" } });
     const getSourceRevisionRequest = vi.fn().mockResolvedValue({ status: "approved", after: "/ { next; };",
       appliedSourceResult: { fileVersionId: "v2", configRevisionId: "c2" } });
     rerender(<WorkbenchSourceEditingPane {...props} repository={{ ...props.repository, getSourceRevisionRequest }} />);
-    await waitFor(() => expect(session.getFile(props.scope)).toMatchObject({ dirty: false, base: {
+    await waitFor(() => expect(session.getFile(props.scope)).toMatchObject({ dirty: laterEdits,
+      sourceText: laterEdits ? "/ { later; };" : "/ { next; };", base: {
       fileVersionId: "v2", configRevisionId: "c2", sourceDigest: createHash("sha256").update("/ { next; };").digest("hex")
     } }));
     expect(getSourceRevisionRequest).toHaveBeenCalledWith("p", "request");
+    expect(screen.getByText(laterEdits ? "未保存修改" : "当前工作配置")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存修改" })).toHaveProperty("disabled", !laterEdits);
+    expect(props.onDirtyChange).toHaveBeenLastCalledWith(laterEdits);
     await session.close();
   });
   it("submits a prepared project override without permitting arbitrary source editing or direct application", async () => {

@@ -62,6 +62,16 @@ it("binds the project draft to its preview and locks editing while independent r
   expect(dirty).toHaveBeenLastCalledWith(false);
   expect(editor).toHaveAttribute("aria-readonly", "true");
   expect(screen.getByRole("button", { name: "放弃修改" })).toBeDisabled();
+  repository.getSourceRevisionRequest.mockResolvedValue({ status: "approved", after,
+    appliedSourceResult: { fileVersionId: "v4", configRevisionId: "c4" } });
+  fireEvent.click(screen.getByRole("button", { name: "检查审核结果" }));
+  // The approved version arrives before the parent refreshes its source prop.
+  await screen.findByText("当前工作配置");
+  expect(dirty).toHaveBeenLastCalledWith(false);
+  expect(cm.state.doc.toString()).toBe(after);
+  act(() => cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: source } }));
+  expect(screen.getByText("未保存修改")).toBeInTheDocument();
+  expect(dirty).toHaveBeenLastCalledWith(true);
   view.unmount();
   await session.close();
 });

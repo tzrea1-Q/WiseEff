@@ -56,7 +56,7 @@ function createAuthClient() {
     },
     organization: { id: "org-api", name: "API Org" },
     roles: [{ projectId: userState.activeProjectId, roleId: "hardware-user" }],
-    permissions: ["logs:upload"]
+    permissions: ["logs:view", "logs:upload"]
   });
 }
 

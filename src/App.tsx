@@ -647,6 +647,7 @@ function AppShell({
   const runtimeDomains = useRuntimeDomains({
     enabled: runtimeMode === "api" && apiAuthStatus === "authenticated" && businessScopeReady && page.key !== "home",
     nodeDebugging: page.key === "node-debugging",
+    canViewLogs: apiAuthPermissions.includes("logs:view"),
     canUseDebugging: canAccessPage(currentRoleId, "node-debugging", { path: "/node-debugging", runtimeMode, permissions: apiAuthPermissions }),
     parameterActions, logActions, debuggingActions, dispatch
   });

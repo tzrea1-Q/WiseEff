@@ -36,7 +36,7 @@ describe("permission-aware routing", () => {
     const listProjects = vi.fn(async () => []), listLogs = vi.fn(async () => []);
     const authClient = { getCurrentAuthContext: vi.fn(async () => ({
       user: { id: "reader", organizationId: "home", name: "Reader", title: "", isActive: true },
-      organization: { id: "home", name: "Home" }, roles: [{ projectId: null, roleId: "hardware-user" }], permissions: ["parameter:view"]
+      organization: { id: "home", name: "Home" }, roles: [{ projectId: null, roleId: "hardware-user" }], permissions: ["parameter:view", "logs:view"]
     })) };
     render(<App runtimeMode="api" initialAppState={initialState} authClient={authClient}
       parameterRepository={createTestParameterRepository({ listProjects })} parameterCatalogRepository={createMockParameterCatalogRepository()}

@@ -147,10 +147,18 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
       data: { reason: "Verify project current visibility" },
     });
     const navigateAndRead = async (navigate: () => Promise<unknown>, count: number) => {
+      const managedPath = `/api/v2/projects/${projectId}/config-sets/${projectConfigSetId}/revisions/current/managed-page`;
       const requested = page.waitForResponse(response => response.request().method() === "GET"
-        && new URL(response.url()).pathname === currentPath && response.status() === 200);
+        && new URL(response.url()).pathname === managedPath);
       await navigate();
-      expect((await (await requested).json()).items).toHaveLength(count);
+      const response = await requested;
+      expect(response.status(), await response.text()).toBe(200);
+      const { item } = await response.json();
+      expect(item.total).toBe(count);
+      expect(item.bindings).toHaveLength(count);
+      const current = await request.get(apiRoute(currentPath), { headers: authHeadersForRole("software-user") });
+      expect(current.status(), await current.text()).toBe(200);
+      expect((await current.json()).items).toHaveLength(count);
       await waitForInteractionSurfaceReady(page);
       await expect(page.locator(".project-parameters-loading")).toHaveCount(0);
       const workspace = page.locator(`section.dts-parameter-workbench[data-project-id="${projectId}"][data-revision-id]`);
@@ -172,9 +180,6 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
     expect(retired.status(), await retired.text()).toBe(200);
     let restored = false;
     try {
-      const current = await request.get(apiRoute(currentPath), { headers: authHeadersForRole("software-user") });
-      expect(current.status(), await current.text()).toBe(200);
-      expect((await current.json()).items).toEqual([]);
       await navigateAndRead(() => page.reload(), 0);
       await expect(row).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("project-retired-1440.png") });
@@ -221,7 +226,7 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
       await row.getByRole("button", { name: /^参数详情 / }).click();
       const detail = page.getByRole("dialog", { name: /参数详情/ });
       await expect(detail).not.toContainText("规格详情暂时无法加载");
-      await expect(detail).not.toContainText("暂无其他项目的对比数据");
+      await expect(detail.getByText("暂无其他项目的对比数据")).toBeHidden();
       await expect(detail.getByRole("tab", { name: "跨项目对比", exact: true })).toBeVisible();
       return detail;
     };
@@ -236,6 +241,7 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
     const selector = comparison.getByRole("combobox");
     await expect(selector).toHaveAttribute("data-value", "");
     await expect.poll(async () => (await readSelectControlOptions(selector)).filter((option) => option.value).length).toBe(3);
+    await expect(comparison).not.toContainText("暂无其他项目的对比数据");
     const optionEntries = await readSelectControlOptions(selector);
     expect(optionEntries.map((option) => option.label).join("\n")).toContain("charger.dts!/charger1");
     const options = optionEntries.map((option) => option.value).filter(Boolean);
