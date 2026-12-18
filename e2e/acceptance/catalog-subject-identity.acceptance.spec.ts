@@ -100,8 +100,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
     const layout = await keepOldAlias.evaluate(input => {
       const checkbox = input.getBoundingClientRect();
       const range = document.createRange();
-      range.setStartAfter(input);
-      range.setEndAfter(input.parentElement!.lastChild!);
+      range.selectNodeContents(input.closest("label")!.lastElementChild!);
       const caption = range.getBoundingClientRect();
       return { width: checkbox.width, height: checkbox.height, gap: caption.left - checkbox.right,
         verticalOffset: Math.abs(checkbox.top + checkbox.height / 2 - caption.top - caption.height / 2) };

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "playwright/test";
-import { signInBrowserAsRole } from "./helpers/bearerAuth";
+import { authHeadersForRole, signInBrowserAsRole } from "./helpers/bearerAuth";
+import { apiRoute } from "./helpers/runtime";
 import { useBrowserDiagnostics } from "./helpers/browserDiagnostics";
 import { recordOperationEvidence } from "./helpers/operationEvidence";
 import { seedAcceptanceRoleMatrix } from "./helpers/roleFixtures";
@@ -98,7 +99,7 @@ test.describe("M5.4 manual flow A - shell navigation", () => {
     await seedAcceptanceRoleMatrix();
   });
 
-  test("contains unavailable historical reads while showing current canonical parameters", async ({ page }, testInfo) => {
+  test("contains unavailable historical reads while showing current canonical parameters", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const historicalReads: string[] = [];
     await page.route(/\/api\/v1\/parameters\?/, async (route) => {
@@ -107,13 +108,21 @@ test.describe("M5.4 manual flow A - shell navigation", () => {
     });
     const route = "/parameters?project=aurora&parameter=unknown-shell-1075";
     const canonicalRead = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === "/api/v2/projects/aurora/parameter-bindings"
+      new URL(response.url()).pathname === "/api/v2/projects/aurora/config-sets/dcs-default-aurora/revisions/current/managed-page"
       && response.request().method() === "GET"
     );
     await signInBrowserAsRole(page, "admin", route);
     const response = await canonicalRead;
     expect(response.status()).toBe(200);
-    const body = await response.json();
+    const { item } = await response.json();
+    expect(item.bindings.length).toBeGreaterThan(0);
+    for (const binding of item.bindings) {
+      expect(binding.id).toMatch(binding.usesDriverDefault ? /^default-[a-f0-9]{64}$/ : /^pbind_/);
+    }
+    expect(item.bindings).toContainEqual(expect.objectContaining({ propertyKey: "gpio_int", id: expect.stringMatching(/^pbind_/) }));
+    const bindings = await request.get(apiRoute("/api/v2/projects/aurora/parameter-bindings"), { headers: authHeadersForRole("admin") });
+    expect(bindings.status()).toBe(200);
+    const body = await bindings.json();
     expect(body.items.length).toBeGreaterThan(0);
     expect(body.items.every((item: { id: string }) => item.id.startsWith("pbind_"))).toBe(true);
     expect(body.items).toContainEqual(expect.objectContaining({ propertyKey: "gpio_int" }));

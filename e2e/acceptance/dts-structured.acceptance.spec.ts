@@ -1,5 +1,5 @@
 import "./helpers/loadAcceptanceEnvironment";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "playwright/test";
 
 import { authHeadersForRole, signInBrowserAsRole } from "./helpers/bearerAuth";
@@ -18,6 +18,11 @@ import { apiRoute, openWorkbenchPanel } from "./helpers/runtime";
 import { acceptanceCast } from "./helpers/cast";
 import { seedAcceptanceRoleMatrix } from "./helpers/roleFixtures";
 import { createPostgresDatabase } from "../../server/shared/database/client";
+import { createTrustedRefusalAuditSink } from "../../server/modules/audit/trustedRefusalSink";
+import { getAuthContext } from "../../server/modules/auth/repository";
+import { createAgentInvocation, createUserInvocation } from "../../server/modules/auth/trustedInvocation";
+import { resolveDtsConfigSet } from "../../server/modules/dts";
+import { assertTrustedSensitiveNodeWriteAllowed } from "../../server/modules/parameter-kernel/sensitiveNode";
 import { makeTestAuthContext } from "../../server/testing/authContext";
 import { installDriverSourceFixture } from "../../server/testing/parameterCatalog/driverSource";
 import {
@@ -29,8 +34,7 @@ import {
   integerCellTarget,
   seedIsolatedBinding,
   startSwappedDisposablePostCutoverRuntime,
-  type RestoreDisposablePostCutoverRuntime,
-  submitBindingDraftViaApi
+  type RestoreDisposablePostCutoverRuntime
 } from "./helpers/semanticBindingFixture";
 import { cleanupSemanticAcceptanceArtifacts } from "./helpers/semanticFixtureCleanup";
 import { registerCatalogDriverSubjects } from "./helpers/topologyFixture";
@@ -618,25 +622,51 @@ test.describe("DTS structured post-cutover typed edits", () => {
     expect(sourceDiffResponse.status(), await sourceDiffResponse.text()).toBe(200);
     const sourceDiff = (await sourceDiffResponse.json()).item;
     expect(sourceDiff).toMatchObject({
-      requestId, bindingId: binding.bindingId, format: "dts", sourceName: binding.fileName,
+      requestId, bindingId: binding.bindingId, format: "dts", sourceName: peerFileName,
+      targetIdentity: { path: `${binding.nodeLocator} · vendor-id`, beforeText: "<0x6e>" },
       sourcePinId: change!.sourcePinId, candidateId: change!.candidateId,
       bindings: expect.arrayContaining([expect.objectContaining({ bindingId: binding.bindingId })])
     });
-    expect(sourceDiff.before).toMatch(/vendor-id\s*=\s*<0x6e>/);
-    expect(sourceDiff.after).toMatch(/vendor-id\s*=\s*<0x6f>/);
-    expect(sourceDiff.after).toMatch(/vendor-id\s*=\s*<0x70>/);
-    expect(sourceDiff.after.match(/compatible\s*=\s*"vendor,chip123"/g)).toHaveLength(2);
+    // The thermal member is the writable overlay. The original Binding stays pinned to the base.
+    expect(sourceDiff.before).toBe(peerDts);
+    expect(sourceDiff.after.startsWith(peerDts)).toBe(true);
     const structuralProof = await withPgClient(async (client) => {
-      const proof = await client.query<{ candidate_member_manifest: unknown }>(
+      const proof = await client.query<{ candidate_member_manifest: { fileId: string; fileVersionId: string }[] }>(
         "select candidate_member_manifest from project_parameter_value_change_requests where id = $1 and project_id = $2",
         [requestId, projectId]
       );
       expect(proof.rows).toHaveLength(1);
       return proof.rows[0]!.candidate_member_manifest;
     });
+    expect(structuralProof).toHaveLength(2);
     expect(structuralProof).toEqual(expect.arrayContaining([
-      expect.objectContaining({ configSetId: binding.configSetId, fileId: peerFileId })
+      expect.objectContaining({ configSetId: binding.configSetId, fileId: binding.fileId, isCandidateFile: false,
+        checksum: createHash("sha256").update(impactDts).digest("hex") }),
+      expect.objectContaining({ configSetId: binding.configSetId, fileId: peerFileId, isCandidateFile: true,
+        projectParameterOverlay: true })
     ]));
+    const baseMember = structuralProof.find(member => member.fileId === binding.fileId);
+    expect(baseMember?.fileVersionId).toEqual(expect.any(String));
+    const proposed = resolveDtsConfigSet({
+      entryFile: binding.fileName, includeSearchPaths: [], overlayOrder: [peerFileName],
+      files: new Map([
+        [binding.fileName, { fileVersionId: baseMember!.fileVersionId, content: impactDts }],
+        [peerFileName, { fileVersionId: change!.candidateId, content: sourceDiff.after }]
+      ])
+    });
+    expect(proposed.diagnostics.filter(issue => issue.severity === "error")).toEqual([]);
+    const target = proposed.effective.nodesByLocator.get(binding.nodeLocator);
+    const sibling = proposed.effective.nodesByLocator.get("/amba/i2c@1/chip@70");
+    expect(target?.properties.get("vendor-id")).toMatchObject({
+      rawText: "<0x6f>", deleted: false, sourceChain: [
+        { fileName: binding.fileName, rawText: "<0x6e>" }, { fileName: peerFileName, rawText: "<0x6f>" }
+      ]
+    });
+    expect(sibling?.properties.get("vendor-id")).toMatchObject({ rawText: "<0x70>", deleted: false });
+    for (const node of [target, sibling]) {
+      expect(node?.deleted).toBe(false);
+      expect(node?.properties.get("compatible")).toMatchObject({ rawText: '"vendor,chip123"', deleted: false });
+    }
     const impactArtifact = await writeOperationJsonArtifact(testInfo, "parameter-dts-impact.json", {
       requestId,
       sourceDiff,
@@ -658,7 +688,7 @@ test.describe("DTS structured post-cutover typed edits", () => {
         }),
         summarizeApiResponse(sourceDiffResponse, {
           method: "GET", path: sourceDiffRoute,
-          responseSummary: "frozen DTS source diff preserves sibling property and compatibles; cohort includes peer member"
+          responseSummary: "frozen overlay updates the pinned node and preserves its sibling and both compatibles"
         })
       ],
       notes: "Canonical requests do not expose legacy impact-kind badges. Their exact Binding/Definition, source diff, and frozen Config Set member manifest prove the target and structural cohort without a legacy workflow mirror."
@@ -673,7 +703,8 @@ test.describe("DTS structured post-cutover typed edits", () => {
     test.setTimeout(180_000);
 
     try {
-      await bindHardwareUserToProject(projectId);
+      // A project membership grants both ordinary and critical edits. Use only the organization role.
+      await seedAcceptanceRoleMatrix();
       const binding = await seedIsolatedBinding(request, {
         propertyKey: "vendor-id", dts: impactDts, nodeLocatorPattern: "chip@6E",
         reason: `${descriptionPrefix} rbac binding`
@@ -690,25 +721,52 @@ test.describe("DTS structured post-cutover typed edits", () => {
         reason: `${descriptionPrefix} rbac denied`,
         role: "hardware-user"
       });
-      let deniedStatus = deniedDraft.status;
-      let deniedBodyText = deniedDraft.bodyText;
-      let deniedPath = `/api/v2/projects/${projectId}/parameter-bindings/${binding.bindingId}/drafts`;
-      if (deniedDraft.status === 201 && deniedDraft.draft) {
-        const denied = await submitBindingDraftViaApi(request, {
-          projectId,
-          draft: deniedDraft.draft,
-          reason: `${descriptionPrefix} rbac denied`,
-          role: "hardware-user"
-        });
-        deniedStatus = denied.status;
-        deniedBodyText = denied.bodyText;
-        deniedPath = `/api/v2/projects/${projectId}/parameter-value-drafts/${deniedDraft.draft.draftId}/submit`;
+      expect(deniedDraft.status).toBe(403);
+      const deniedBody = JSON.parse(deniedDraft.bodyText);
+      expect(deniedBody.error).toMatchObject({
+        code: "FORBIDDEN", message: "Parameter edit role is required for this project."
+      });
+
+      // The HTTP project check runs first. Exercise the critical rule itself with the same principals.
+      const db = createPostgresDatabase(disposableRuntime.databaseUrl);
+      try {
+        const user = await getAuthContext(db, acceptanceCast.zhaoHeng.userId);
+        const admin = await getAuthContext(db, acceptanceCast.xuYun.userId);
+        expect(user.permissions).not.toContain("parameter:edit-critical");
+        expect(admin.permissions).toContain("parameter:edit-critical");
+        const node = {
+          organizationId, projectId, nodePath: binding.nodeLocator, refusalSink: createTrustedRefusalAuditSink(db)
+        };
+        const critical = { requiredCapability: "parameter:edit-critical", riskTier: "critical", nodePath: binding.nodeLocator };
+        await expect(assertTrustedSensitiveNodeWriteAllowed(db, user, {
+          ...node, invocation: createUserInvocation(user), requestId: randomUUID()
+        })).rejects.toMatchObject({ status: 403, details: critical });
+        await expect(assertTrustedSensitiveNodeWriteAllowed(db, admin, {
+          ...node, requestId: randomUUID(), invocation: createAgentInvocation(admin, {
+            sessionId: randomUUID(), toolCallId: randomUUID(), approval: { required: true, approvalId: randomUUID() }
+          })
+        })).rejects.toMatchObject({ status: 403, details: { ...critical, initiator: "agent", requireHuman: true } });
+      } finally {
+        await db.close();
       }
-      expect(deniedStatus).toBe(403);
-      const deniedBody = JSON.parse(deniedBodyText) as {
-        error?: { message?: string; details?: { requiredCapability?: string; riskTier?: string } };
-      };
-      expect(deniedBody.error?.message ?? "").toMatch(/parameter:edit-critical|FORBIDDEN|Missing permission/i);
+
+      // A project editor reaches the sensitive-node gate. Require a distinct capability
+      // so removing the guard from the HTTP route would incorrectly allow this draft.
+      await bindHardwareUserToProject(projectId);
+      await withPgClient(async client => {
+        await client.query("update dts_sensitive_node_rules set required_capability = 'users:manage' where id = $1", [sensitiveRuleId]);
+      });
+      const restricted = await createBindingDraftViaApi(request, {
+        binding, targetValue: integerCellTarget("0x70"),
+        reason: `${descriptionPrefix} rbac sensitive editor`, role: "hardware-user"
+      });
+      expect(restricted.status, restricted.bodyText).toBe(403);
+      const restrictedError = JSON.parse(restricted.bodyText).error;
+      expect(restrictedError).toMatchObject({
+        code: "FORBIDDEN",
+        details: { requiredCapability: "users:manage", riskTier: "critical", nodePath: binding.nodeLocator }
+      });
+      await insertSensitiveNodeRule({ id: sensitiveRuleId, pattern: locatorPattern });
 
       const allowed = await createAndSubmitBindingDraft(request, {
         binding,
@@ -736,7 +794,8 @@ test.describe("DTS structured post-cutover typed edits", () => {
         })
       );
       const rbacArtifact = await writeOperationJsonArtifact(testInfo, "parameter-dts-rbac.json", {
-        denied: { status: deniedStatus, error: deniedBody.error },
+        denied: { status: deniedDraft.status, error: deniedBody.error },
+        restricted: { status: restricted.status, error: restrictedError },
         allowed: { requestId: allowed.requestId },
         rule: ruleRow
       });
@@ -751,9 +810,15 @@ test.describe("DTS structured post-cutover typed edits", () => {
         api: [
           {
             method: "POST",
-            path: deniedPath,
+            path: `/api/v2/projects/${projectId}/parameter-bindings/${binding.bindingId}/drafts`,
             status: 403,
-            responseSummary: "hardware-user missing parameter:edit-critical"
+            responseSummary: "hardware-user without project membership denied at draft creation"
+          },
+          {
+            method: "POST",
+            path: `/api/v2/projects/${projectId}/parameter-bindings/${binding.bindingId}/drafts`,
+            status: 403,
+            responseSummary: "project editor denied by the sensitive node rule requiring users:manage"
           },
           {
             method: "POST",
@@ -771,7 +836,7 @@ test.describe("DTS structured post-cutover typed edits", () => {
           }
         ],
         notes:
-          "User without parameter:edit-critical gets 403 on critical path match via typed binding-draft submit. Agent actorType=agent critical deny is enforced in assertSensitiveNodeWriteAllowed / action.submitParameterChange (unit-covered); browser Xiaoze agent deny path remains for fuller AG-UI harness if needed."
+          "The project gate rejects a non-member over HTTP. The trusted server guard on the same stored rule denies the missing critical capability and requires a human for an admin-backed agent. A human admin can submit."
       });
     } finally {
       await withPgClient(async (client) => {

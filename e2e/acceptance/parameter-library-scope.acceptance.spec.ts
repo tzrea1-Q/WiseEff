@@ -61,7 +61,15 @@ test("project-role reader sees Organization usage without project write access",
     expect((await definition.json()).item.usageSummary).toMatchObject({ projectCount: 2, currentValueCount: 2, policyCount: null });
     const denied = await request.post(apiRoute("/api/v1/parameter-drafts"), { headers, data: { projectId: "parlib-scope-b", parameterId: secondBinding, targetValue: "9", reason: "scope browser test" } });
     expect(denied.status()).toBe(403);
-    await signInBrowserAsRole(page, "software-user", `${catalogRuntime.frontendUrl}/parameter-admin/specs?subjectId=csub_acme_power&definitionId=${definitionId}`);
+    const logReads: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/v1/logs" || path.startsWith("/api/v1/logs/")) logReads.push(path);
+    });
+    await signInBrowserAsRole(page, "software-user", `${catalogRuntime.frontendUrl}/logs`);
+    await expect(page.getByRole("region", { name: "无权访问" })).toContainText("你没有日志查看权限");
+    await page.screenshot({ path: testInfo.outputPath("project-only-logs-denied.png") });
+    await page.goto(`${catalogRuntime.frontendUrl}/parameter-admin/specs?subjectId=csub_acme_power&definitionId=${definitionId}`);
     await expect(page.getByRole("region", { name: "无权访问" })).toContainText("无权访问该页面");
     const navigationErrors: string[] = [];
     const onPageError = (error: Error) => navigationErrors.push(error.message);
@@ -89,8 +97,10 @@ test("project-role reader sees Organization usage without project write access",
     await page.goto(`${catalogRuntime.frontendUrl}/parameters/definitions?definitionId=${definitionId}&tab=configurations`);
     await page.getByRole("table", { name: "parlib-scope-b 的当前配置" }).getByRole("button", { name: /在项目中打开/ }).click();
     const otherProjectDetail = page.getByRole("dialog", { name: /参数详情/ });
-    await expect(otherProjectDetail.getByRole("textbox", { name: "目标值" })).toBeDisabled();
-    await expect(otherProjectDetail.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    await expect(otherProjectDetail.getByText(/你没有当前项目的参数编辑权限/)).toBeVisible();
+    await expect(otherProjectDetail.getByRole("textbox", { name: /^目标值/ })).toHaveCount(0);
+    await expect(otherProjectDetail.getByRole("button", { name: "保存草稿" })).toHaveCount(0);
+    expect(logReads).toEqual([]);
     await recordOperationEvidence({ operationId: "PARLIB-SCOPE-001", title: testInfo.title, status: "passed", role: "Software User", route: "/parameters", page, testInfo, assertions: ["ui", "api", "screenshot"], api: [
       { method: "GET", path: `/api/v2/catalog/definitions/${definitionId}`, status: definition.status(), responseSummary: "Organization usage: two projects and two retained bindings" },
       { method: "POST", path: "/api/v1/parameter-drafts", status: denied.status(), responseSummary: "Nonparticipant project write denied" }

@@ -1524,7 +1524,21 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(debuggingGateway.listDevices).not.toHaveBeenCalled();
   });
 
-  it("skips debugging runtime hydration for roles without debugging access", async () => {
+  it("denies the logs route for a project reviewer without log access", async () => {
+    const logAnalysisRepository = createTestLogAnalysisRepository([]);
+    renderApp({ path: "/logs", runtimeMode: "api", ports: {
+      authClient: createTestAuthClient({ ...TEST_ADMIN_AUTH,
+        roles: [{ projectId: "aurora", roleId: "software-committer" }], permissions: ["parameter:view", "parameter:review"] }),
+      logAnalysisRepository
+    } });
+    expect(await screen.findByRole("heading", { name: "无权访问该页面" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "智能分析" })).not.toBeInTheDocument();
+    expect(logAnalysisRepository.listLogs).not.toHaveBeenCalled();
+  });
+
+  it("skips logs and debugging runtime hydration for parameter-only sessions", async () => {
+    const logAnalysisRepository = createTestLogAnalysisRepository([]);
+    const parameterRepository = createTestParameterRepository();
     window.history.replaceState(null, "", "/parameters");
     const debuggingGateway = createAppDebuggingGateway();
 
@@ -1547,13 +1561,16 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         }}
         debuggingGateway={debuggingGateway}
         initialAppState={{ ...initialState, activeRoleId: "guest" }}
-        parameterRepository={createTestParameterRepository()}
+        parameterRepository={parameterRepository}
+        logAnalysisRepository={logAnalysisRepository}
         runtimeMode="api"
       />
     );
 
     expect(await screen.findByText("API Guest")).toBeInTheDocument();
-    await waitFor(() => expect(debuggingGateway.listDevices).not.toHaveBeenCalled());
+    await waitFor(() => expect(parameterRepository.listProjects).toHaveBeenCalled());
+    expect(logAnalysisRepository.listLogs).not.toHaveBeenCalled();
+    expect(debuggingGateway.listDevices).not.toHaveBeenCalled();
     expect(debuggingGateway.listParameters).not.toHaveBeenCalled();
   });
 

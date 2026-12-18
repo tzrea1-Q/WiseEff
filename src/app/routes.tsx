@@ -325,6 +325,8 @@ function RoutedPage({
         <h2>无权访问该页面</h2>
         {runtimeMode === "api" && (page.key === "dts-reload" || page.key === "node-debugging") ? (
           <p>请联系管理员核对组织角色。硬件开发、软件开发、MDE 和管理员可使用调试功能。仅有项目审核或合入职责无法调试。</p>
+        ) : runtimeMode === "api" && page.key === "logs" && !sessionPermissions?.includes("logs:view") ? (
+          <p>你没有日志查看权限。请联系管理员核对组织角色。</p>
         ) : (
           <>
             <p>当前角色：{getRequiredRoleLabel(currentRoleId)}</p>
